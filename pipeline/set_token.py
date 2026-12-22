@@ -2,8 +2,7 @@
 Linux Secret Service: encrypted by the OS for the current user; headless Linux has none, use the
 PAPERLESS_TOKEN environment variable there).
 
-Usage: python -m pipeline.set_token             (prompts, input hidden)
-       python -m pipeline.set_token --from-env  (moves PAPERLESS_TOKEN out of .env, deletes that line)
+Usage: python -m pipeline.set_token   (prompts, input hidden)
 
 `SetupForm` backs the MCP `setup` tool: a one-shot page on 127.0.0.1 that asks for the local and
 remote Paperless address (written to .env) and the token, so the token never passes through the
@@ -12,9 +11,7 @@ agent or its transcript.
 import getpass
 import html
 import os
-import re
 import secrets
-import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -27,7 +24,6 @@ from dotenv import set_key
 from pipeline.config import KEYRING_SERVICE, KEYRING_USER, _reachable
 
 ENV = Path(".env")
-LINE = re.compile(r"^PAPERLESS_TOKEN=(.*)\r?\n?", re.M)
 
 
 def has_encrypted_keyring() -> bool:
@@ -149,14 +145,5 @@ class SetupForm:
 
 
 if __name__ == "__main__":
-    if "--from-env" in sys.argv:
-        text = ENV.read_text(encoding="utf-8")
-        m = LINE.search(text)
-        token = m.group(1).strip() if m else ""
-        if not token:
-            sys.exit("no PAPERLESS_TOKEN value in .env")
-        store(token)
-        ENV.write_text(LINE.sub("", text, count=1), encoding="utf-8")
-    else:
-        store(getpass.getpass("Paperless API token: ").strip())
+    store(getpass.getpass("Paperless API token: ").strip())
     print("token stored in the OS keyring")
