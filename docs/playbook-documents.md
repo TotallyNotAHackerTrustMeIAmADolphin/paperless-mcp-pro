@@ -13,7 +13,7 @@ after upload.
 ## P10 Fill a flat form (scan, or born-digital layout without fields)
 
 1. Copy the source (`ocr.pdf` or the downloaded original) to `work/qa/<id>/`.
-2. **Look first.** `preview` the page and read it. Decide every value before placing anything.
+2. **Look first.** `render_page` the page and look at it. Decide every value before placing anything.
    Missing information is left empty and reported, never invented.
 3. Per field, use the cheapest reliable anchor:
    - Table cell: row lines crossed with column lines, then `fill_centered`. Check that the line
@@ -24,7 +24,7 @@ after upload.
    - Line above a signature: row-line detection on a narrow x range.
 4. Prefer one line in a smaller font over a wrapped line; wrap only when even the minimum
    legible size does not fit.
-5. Save a new file, `preview` at 200 DPI, and **look at the changed areas** against the blank
+5. Save a new file, `render_page` it at 200 DPI, and **look at the changed areas** against the blank
    form. Fix the fields that are off and repeat. No upload before a render was inspected.
 
 ## P11 Fill a born-digital form that has real fields

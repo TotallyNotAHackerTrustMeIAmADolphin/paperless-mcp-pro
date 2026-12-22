@@ -290,7 +290,6 @@ pipeline/
   preflight.py        startup checks + stage/fetch/prepare, then the agent
   set_token.py        OS keychain storage, the one-shot setup page
   selftest.py         live round trip of every write path
-  check_connection.py smoke test for .env
 tests/                offline tests
 docs/
   playbook.md            order of work, tool map, definition of done (read first every run)
