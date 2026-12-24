@@ -249,6 +249,7 @@ payroll exports and multi-copy onboarding packets are the recurring bundle cases
   Run after touching `client.py`/`apply`, after a Paperless upgrade, on a fresh machine. CI
   (`.github/workflows/ci.yml`) runs it against throwaway Paperless containers (3.2.1, latest);
   it also prints the title length PATCH and upload actually store (evidence for `MAX_NAME_LEN`).
+  CI passes `--second-user` (throwaway user owns the split bundle; parts must keep that owner).
 - `mcp_server.py` - the same pipeline as MCP tools (stdio; `.mcp.json` registers it). The four
   stages and `preflight` run as `python -m ...` subprocesses (stage lock, output returned; they
   drive ocrmypdf/pymupdf for minutes, and pymupdf is not thread-safe nor may child output reach the

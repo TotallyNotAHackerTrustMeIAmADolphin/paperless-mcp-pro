@@ -431,6 +431,24 @@ def _resolve_fields(entry: dict) -> dict:
     return fields
 
 
+def _upload_permissions(entry: dict, primary, cache: dict) -> dict | None:
+    """Owner and permissions an uploaded part must get, or None to leave Paperless's default (the
+    token's user). An API upload is owned by the uploading user, so a split part takes its
+    bundle's owner and view/change permissions, read once per source before anything is
+    deleted; an entry's `owner` (user id or username) overrides the owner. Raises ValueError for
+    an unknown username. `tools.plan_entries` shows the same result."""
+    perms = None
+    if primary is not None:
+        if primary not in cache:
+            cache[primary] = client.get_permissions(primary)
+        perms = dict(cache[primary])
+    owner = entry.get("owner")
+    if owner is not None:
+        perms = perms or {"owner": None, "permissions": {}}
+        perms["owner"] = owner if isinstance(owner, int) else client.get_user_id(owner)
+    return perms
+
+
 def apply():
     """Each classification entry's `doc_id` addresses its processed folder
     (work/processed/<doc_id>/ocr.pdf); it need not be a real Paperless id (e.g. a split-part
@@ -503,6 +521,8 @@ def apply():
                 upload_name = None
                 if primary is None and local_meta.exists():
                     upload_name = json.loads(local_meta.read_text(encoding="utf-8")).get("original_file_name")
+                # Resolved before the upload: a bad `owner` fails this part with nothing pushed.
+                perms = _upload_permissions(entry, primary, source_perms)
                 task_id = client.upload_document(ocr_pdf, filename=upload_name, **fields)
                 new_doc_id = _wait_for_task(task_id)
                 success = new_doc_id is not None
@@ -515,20 +535,12 @@ def apply():
                     uploaded = client.get_document(new_doc_id)
                     if set(uploaded["tags"]) != set(fields["tags"]):
                         client.update_document(new_doc_id, tags=fields["tags"])
-                    # An API upload is owned by the token's user; carry the source's owner and
-                    # permissions over (or the entry's own `owner`) before the source can go.
-                    perms = {"owner": uploaded.get("owner"), "permissions": None}
-                    if primary is not None:
-                        if primary not in source_perms:
-                            source_perms[primary] = client.get_permissions(primary)
-                        perms = dict(source_perms[primary])
-                    if entry.get("owner") is not None:
-                        o = entry["owner"]
-                        perms["owner"] = o if isinstance(o, int) else client.get_user_id(o)
-                    if perms["permissions"] is not None or entry.get("owner") is not None:
-                        client.set_permissions([new_doc_id], perms["owner"], perms["permissions"] or {})
+                    owner = uploaded.get("owner")
+                    if perms is not None:
+                        client.set_permissions([new_doc_id], perms["owner"], perms["permissions"])
+                        owner = perms["owner"]
                     ocr_pdf.rename(uploaded_marker)
-                    print(f"uploaded {doc_id} -> new document {new_doc_id} ('{entry['title']}'), owner {perms['owner']}")
+                    print(f"uploaded {doc_id} -> new document {new_doc_id} ('{entry['title']}'), owner {owner}")
                 else:
                     print(f"FAILED upload for {doc_id}, task {task_id} - not deleting source")
             else:
@@ -549,7 +561,7 @@ def apply():
                     else:
                         print(f"FAILED new version for {doc_id} on document {primary}, task {task_id}")
                 final_sources.add(primary)
-        except requests.exceptions.HTTPError as e:
+        except (requests.exceptions.HTTPError, ValueError) as e:  # ValueError: unknown owner
             # Isolate one entry's failure (bad field, transient API error, ...) so it doesn't
             # abort the whole batch - which would otherwise skip the deletion pass below even
             # for entries that already succeeded earlier in this same run.

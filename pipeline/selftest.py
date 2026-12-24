@@ -3,7 +3,9 @@ documents that are deleted again at the end (they land in Paperless's trash, aut
 its retention period). Run after changing pipeline/client.py, after a Paperless upgrade, or
 before trusting a fresh machine:
 
-    python -m pipeline.selftest
+    python -m pipeline.selftest                 (--second-user: also checks that split parts keep a
+                                                 bundle owned by another user; creates and deletes a
+                                                 throwaway user, so CI only)
 
 Covers: upload + task polling, forced tag set (inbox tag removed), metadata PATCH, checksum
 lookup, duplicate rejection surfacing as get_task FAILURE with result_data.duplicate_of and
@@ -12,6 +14,7 @@ the pinned Accept header, delete. Creates its own throwaway tag and document typ
 ("SELFTEST tag" / "SELFTEST type") and deletes them again at the end, so nothing of the real
 taxonomy is touched.
 """
+import os
 import sys
 import time
 import tempfile
@@ -25,6 +28,7 @@ from pipeline import client
 TITLE_PREFIX = "SELFTEST pipeline"
 TAG_NAME = "SELFTEST tag"
 TYPE_NAME = "SELFTEST type"
+OWNER_NAME = "selftest-owner"
 
 
 def _delete_entity(kind: str, entity_id: int) -> None:
@@ -72,7 +76,7 @@ def _wait_new_reprocess_task(known: set[int], timeout_s: int = 60) -> bool:
     return False
 
 
-def _apply_roundtrip(check, tag: int, doc_type: int) -> list[int]:
+def _apply_roundtrip(check, tag: int, doc_type: int, other_owner: int | None) -> list[int]:
     """Drive cli.apply() against real throwaway documents with its work dirs redirected to a
     temp folder. Returns every Paperless id created (for cleanup), including ones apply()
     should have deleted (a second delete is harmless)."""
@@ -102,6 +106,8 @@ def _apply_roundtrip(check, tag: int, doc_type: int) -> list[int]:
         t = _wait(client.upload_document(src2, title=f"{TITLE_PREFIX} apply src2"))
         s2 = t["related_document"]
         ids.append(s2)
+        if other_owner is not None:  # the bundle belongs to someone else than the token's user
+            client.set_permissions([s2], other_owner, {})
         s2_owner = client.get_permissions(s2)["owner"]
         (cli.INBOX / str(s2)).mkdir()
         (cli.INBOX / str(s2) / "original.pdf").write_bytes(src2.read_bytes())
@@ -138,7 +144,10 @@ def _apply_roundtrip(check, tag: int, doc_type: int) -> list[int]:
         parts = list(client.list_documents(fields="id,title,tags,owner", text=f"{TITLE_PREFIX} part"))
         ids.extend(p["id"] for p in parts)
         check("split path: two new documents with forced tags", len(parts) == 2 and all(p["tags"] == [tag] for p in parts), str([(p['id'], p['tags']) for p in parts]))
-        check("split path: parts keep the bundle's owner", all(p["owner"] == s2_owner for p in parts))
+        check("split path: parts keep the bundle's owner", all(p["owner"] == s2_owner for p in parts),
+              f"bundle owner {s2_owner}, parts {[p['owner'] for p in parts]}")
+        if other_owner is None:
+            print("  info owner check used the token's own user (--second-user tests a real second owner; CI does)")
         check("split path: bundle deleted", client.session.get(client._url(f"documents/{s2}/")).status_code == 404)
         check("split path: markers ocr.uploaded.pdf", all((cli.PROCESSED / f"{s2}{p}" / "ocr.uploaded.pdf").exists() for p in "ab"))
     return ids
@@ -260,9 +269,17 @@ def main() -> int:
         dl = client.download_document(doc_id, folder / "dl.pdf")
         check("download works with the Accept header", dl.stat().st_size > 0 and dl.read_bytes()[:4] == b"%PDF")
 
+    # Only with --second-user (CI, a throwaway container): a second user to own the split bundle.
+    # Never creates an account on a real instance unless asked to.
+    other_owner = None
+    if "--second-user" in sys.argv:
+        r = client.session.post(client._url("users/"), json={"username": OWNER_NAME, "password": os.urandom(16).hex()})
+        r.raise_for_status()
+        other_owner = r.json()["id"]
+
     print("apply() end-to-end (version path + split path, in a temp work dir)")
     try:
-        created_ids.extend(_apply_roundtrip(check, tag, doc_type))
+        created_ids.extend(_apply_roundtrip(check, tag, doc_type, other_owner))
     except Exception as e:  # noqa: BLE001 - report, then still clean up
         check("apply roundtrip ran without exception", False, repr(e))
 
@@ -273,6 +290,8 @@ def main() -> int:
         client.delete_document(i)
     leftovers = [d["id"] for d in client.list_documents(fields="id,title", text=TITLE_PREFIX)]
     check("no selftest documents left", leftovers == [], str(leftovers))
+    if other_owner is not None:
+        _delete_entity("users", other_owner)
     _delete_entity("tags", tag)
     _delete_entity("document_types", doc_type)
     check("selftest tag and type removed",

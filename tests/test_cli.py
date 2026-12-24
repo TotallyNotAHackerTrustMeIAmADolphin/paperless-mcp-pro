@@ -109,3 +109,21 @@ def test_stage_lock_refuses_a_second_stage_and_releases(tmp_path, monkeypatch):
             with cli.stage_lock("apply"):
                 pass
     assert not (tmp_path / ".stage.lock").exists()
+
+
+def test_unknown_owner_fails_the_part_before_upload(tmp_path, monkeypatch, capsys):
+    entries = [
+        {"doc_id": "5a", "source_doc_id": 5, "title": "a"},
+        {"doc_id": "5b", "source_doc_id": 5, "title": "b", "owner": "nobody"},
+    ]
+    log, _ = _split_setup(tmp_path, monkeypatch, entries)
+    uploads = []
+    monkeypatch.setattr(cli.client, "upload_document", lambda path, **k: uploads.append(path.parent.name) or "task")
+    monkeypatch.setattr(cli.client, "get_user_id", lambda name: (_ for _ in ()).throw(ValueError(f"no Paperless user named {name!r}")))
+
+    cli.apply()
+
+    assert uploads == ["5a"]  # 5b never reached Paperless
+    assert ("delete", 5) not in log
+    out = capsys.readouterr().out
+    assert "FAILED entry 5b" in out and "no Paperless user named 'nobody'" in out

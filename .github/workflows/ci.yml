@@ -60,4 +60,4 @@ jobs:
           test -n "$token" || { echo "Paperless did not come up"; exit 1; }
           echo "::add-mask::$token"
           echo "PAPERLESS_TOKEN=$token" >> "$GITHUB_ENV"
-      - run: python -m pipeline.selftest
+      - run: python -m pipeline.selftest --second-user
