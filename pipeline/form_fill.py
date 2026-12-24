@@ -50,7 +50,7 @@ def find_label(
     OCR on a real scan is not perfect (a checkbox glyph fuses into the next word - '☐ m' reads
     as 'Om', '☐ ledig' as '[ledig'; umlauts sometimes come out as a replacement character) so a
     literal label string can still fail to match. This is a best-effort lookup, not a guarantee:
-    always render and look at the result before trusting a placement (see `preview`)."""
+    always render and look at the result before trusting a placement (MCP `render_page`)."""
     words = [w for w in page.get_text("words") if w[1] >= after_y]  # (x0,y0,x1,y1,word,block,line,word_no)
     haystack = text if case_sensitive else text.lower()
     needle_words = haystack.split()
@@ -340,22 +340,6 @@ def insert_signature(
     rect = pymupdf.Rect(x, y_baseline - height_pt, x + width_pt, y_baseline)
     page.insert_image(rect, filename=str(signature_path))
     return rect
-
-
-def preview(pdf_path: Path, page_indices: list[int], out_dir: Path, dpi: int = 200) -> list[Path]:
-    """Renders the given 0-indexed pages to <out_dir>/page_<n>.png and returns their paths - the
-    fill -> render -> look -> adjust loop this whole module exists to shorten to one call instead
-    of a fresh render script each time. Read the returned files with the Read tool to actually
-    look at them; this function only produces them."""
-    out_dir = Path(out_dir)
-    out_dir.mkdir(parents=True, exist_ok=True)
-    paths = []
-    for i in page_indices:
-        image = render_page(pdf_path, i, dpi=dpi)
-        out_path = out_dir / f"page_{i}.png"
-        image.save(out_path)
-        paths.append(out_path)
-    return paths
 
 
 def add_signature_field(page: pymupdf.Page, rect: pymupdf.Rect, name: str) -> str:

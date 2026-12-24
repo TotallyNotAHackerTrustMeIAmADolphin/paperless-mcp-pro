@@ -37,31 +37,33 @@ deleted documents in its trash), not a manual gate. `LOCAL.md` may switch this t
 which tool when, what finished means. This section is the short version.
 
 `run_ingest.bat` / `run_ingest.sh` start an agent with `docs/playbook.md`; the same steps
-apply interactively.
+apply interactively. Step names are MCP tools (`paperless-mcp-pro`); without the MCP server each
+is `python -m pipeline.cli <name>` (`plan_apply` is `plan`, `mark_duplicate` is `mark-duplicate`).
 
 0. Files that are not in Paperless yet (mail attachments, a folder of scans) go in through the
-   `consume/` folder (`python -m pipeline.cli stage` without arguments, like Paperless's own
-   consume directory) or `python -m pipeline.cli stage FILE...` instead of being uploaded raw
+   `consume/` folder (`stage` without arguments, like Paperless's own
+   consume directory) or `stage` with files instead of being uploaded raw
    first: they land in
    `work/inbox/local-YYYYMMDD-<name>/`, run through the same `prepare`, and `apply` uploads the
    finished file once, classified (one version, original file name kept). Bytes Paperless
    already has are skipped with the existing document id.
-1. `python -m pipeline.cli fetch` - downloads every untouched document into `work/inbox/<id>/`.
-2. `python -m pipeline.cli prepare` - blank-page/rotation fix, OCR, per-page text, report.
-3. `python -m pipeline.cli report` for the overview of `work/review/classification_report.json`,
+1. `fetch` - downloads every untouched document into `work/inbox/<id>/`.
+2. `prepare` - blank-page/rotation fix, OCR, per-page text, report.
+3. `report` for the overview of `work/review/classification_report.json`,
    then read every `work/processed/<id>/content.md`.
    Classify by reading (section 3). For every document also check: bundled? misordered?
    pages missing? duplicate of something already filed?
-4. Split/merge/reorder with `pipeline.pdf_tools` (`split_pdf`, `assemble_pages`, `merge_pdfs`)
+4. Split/merge/reorder with `split_pdf`, `assemble_pages`, `merge_pdfs`
    against `work/processed/<id>/ocr.pdf` (already OCR'd, keeps the text layer) into
    `work/processed/<key>/ocr.pdf` folders, one per output document.
-5. Write `work/review/classifications.json`, one entry per output document:
+5. `write_classifications` (validates and writes `work/review/classifications.json`), one entry per output document:
    `{"doc_id", "source_doc_id"?, "title", "correspondent", "document_type", "tags": [...],
    "created": "YYYY-MM-DD"}`. `doc_id` names the processed folder (`"265a"`-style keys for
    split parts); `source_doc_id` is the Paperless id(s) the entry replaces (defaults to `doc_id`
-   when numeric; a list for merges; several entries share one id for splits). Uploaded parts get the source's owner and
-   permissions; an optional `"owner"` (user id or username) on a part overrides the owner.
-6. `python -m pipeline.cli apply`.
+   when numeric; a list for merges; several entries share one id for splits). Uploaded parts get
+   the source's owner and permissions; an optional `"owner"` (user id or username) on a part
+   overrides the owner.
+6. `plan_apply`, then `apply`.
 7. Run `fetch` again and repeat until it reports 0 untouched documents. New scans land in
    Paperless at any time during a long run and are only caught by a final re-fetch.
 8. Before ending: record anything non-obvious in `LOCAL.md` (section 9).
@@ -111,7 +113,7 @@ the replace-yourself rule in `apply`, which only ever touches a document's own s
 An empty `exact_duplicate_of` proves nothing for born-digital files: a portal that renders the
 PDF on every download produces different bytes for the same letter, so compare the candidate's
 Paperless `content` (whitespace-normalized) with the new text. `apply` cannot touch the
-already-filed side of a pair; tag and retitle it with `python -m pipeline.cli mark-duplicate NEW
+already-filed side of a pair; tag and retitle it with `mark_duplicate NEW
 OLD`, and use `compare NEW OLD` to decide. If the document an old suffix points at no longer
 exists (GET 404, the user decided that pair), point the suffix at the new duplicate instead.
 
@@ -129,7 +131,7 @@ payroll exports and multi-copy onboarding packets are the recurring bundle cases
   `PAPERLESS_URL_LOCAL` if its port answers, else `PAPERLESS_URL_REMOTE`; token = `PAPERLESS_TOKEN`
   env var, else the OS keyring (`python -m pipeline.set_token`). Nothing else reads `os.environ`.
 - `preflight.py` - runs before the agent session (`run_ingest.*` call it): picks the URL, checks the
-  token, runs `fetch` + `prepare`, starts the agent with the findings in its prompt, or with no
+  token, runs `stage` + `fetch` + `prepare` in-process via `cli.run`, starts the agent with the findings in its prompt, or with no
   prompt (an empty session for questions) when 0 documents are untouched. New startup checks belong here, not in the agent's prompt.
 - `client.py` - the only HTTP code. Pins `Accept: application/json; version=10`
   (`API_VERSION`), sets a (10 s, 300 s) timeout, retries GET/PATCH/DELETE on 502-504 but never
@@ -186,7 +188,7 @@ payroll exports and multi-copy onboarding packets are the recurring bundle cases
   - On a rotated scan (`/Rotate 90/270`) `find_label` rects are in raw space: `to_visible` maps
     them, `place_text_visible` places upright text at a visible-page coordinate.
   - `insert_signature` sizes a signature from its real aspect ratio instead of a hand-picked rect
-    (which silently clamps to whichever of width/height is tighter). `preview` renders pages for
+    (which silently clamps to whichever of width/height is tighter). MCP `render_page` renders pages for
     the fill -> render -> look -> adjust loop this module exists to shorten - still do this even
     with `fill_centered`, its vertical centering is an approximation (PDF text positions by
     baseline, not a centered box) tuned for Helvetica at ordinary form-entry sizes.
@@ -200,7 +202,10 @@ payroll exports and multi-copy onboarding packets are the recurring bundle cases
   reading-order sorted, whitespace collapsed, a `--- Page N of M ---` line before every page;
   page N of `content.md` is index N-1 of `ocr.pdf`).
 - `cli.py` - four stages behind a per-stage lock file (`work/.stage.lock`, stale after 3 h;
-  the helper commands from `tools.py` are dispatched here without the lock):
+  the helper commands from `tools.py` are dispatched here without the lock). `cli.run(name)`
+  takes the lock and returns the stage's result (`stage`: staged keys, `fetch`: `{id, title,
+  status}` rows, `prepare`/`apply`: failed keys; `apply` exits 3 when any entry failed); callers
+  use those values, never parse the printed log:
   - `stage [FILE...]`: local intake for files Paperless doesn't have yet. Without arguments it
     reads `consume/` (top level, skips dotfiles and files younger than 5 s) and moves each
     file out: staged ones to `work/inbox/<key>/source<ext>`, ones Paperless already has to
@@ -244,10 +249,10 @@ payroll exports and multi-copy onboarding packets are the recurring bundle cases
   Run after touching `client.py`/`apply`, after a Paperless upgrade, on a fresh machine. CI
   (`.github/workflows/ci.yml`) runs it against throwaway Paperless containers (3.2.1, latest);
   it also prints the title length PATCH and upload actually store (evidence for `MAX_NAME_LEN`).
-- `check_connection.py` - smoke test of `.env`.
-- `mcp_server.py` - the same pipeline as MCP tools (stdio; `.mcp.json` registers it). Stages,
-  `report`/`compare`/`mark-duplicate` and `preflight` run as `python -m ...` subprocesses (stage
-  lock, output returned); PDF edits, form filling, `list_names`, `write_classifications` run
+- `mcp_server.py` - the same pipeline as MCP tools (stdio; `.mcp.json` registers it). The four
+  stages and `preflight` run as `python -m ...` subprocesses (stage lock, output returned; they
+  drive ocrmypdf/pymupdf for minutes, and pymupdf is not thread-safe nor may child output reach the
+  MCP stdio stream); `tools` helpers, PDF edits, form filling, `list_names`, `write_classifications` run
   in-process on `work/processed/<key>/ocr.pdf`, never overwriting a source key. `client` is
   imported lazily so the server starts without a token. `setup` serves `set_token.SetupForm` on
   127.0.0.1 (addresses into `.env`, token checked then into the OS keyring); never take a token
@@ -338,7 +343,7 @@ content.md; `work/review/` report + classifications. Paperless is the source of 
 document is pushed.
 
 A scheduled runner may run concurrently with an interactive session. Each stage takes
-`work/.stage.lock` (exits with a message if another stage holds it, takes over locks older
+`work/.stage.lock` (`cli.StageLocked`; the CLI exits with a message if another stage holds it, takes over locks older
 than 3 h). That stops two `prepare`/`apply` runs overwriting `work/review/*.json`, but not two
 sessions interleaving stages. If `work/review/*` looks different from what you expect, check
 Paperless before assuming data loss; a concurrent run probably finished the job.

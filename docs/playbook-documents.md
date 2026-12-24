@@ -5,7 +5,7 @@ Read on demand, when P3 or P6 in the ingest playbook sends you here. The tool ma
 `docs/playbook.md`; why each helper behaves as it does is in its docstring.
 
 The rule behind all of it: **never guess coordinates.** Find them (label search, gridline
-detection, measured text width), place, render, look, adjust.
+detection, content bounding box, measured text width), place, render, look, adjust.
 
 Work on copies under `work/qa/<id>/` (gitignored). The original stays in Paperless as a version
 after upload.
@@ -13,7 +13,7 @@ after upload.
 ## P10 Fill a flat form (scan, or born-digital layout without fields)
 
 1. Copy the source (`ocr.pdf` or the downloaded original) to `work/qa/<id>/`.
-2. **Look first.** `preview` the page and read it. Decide every value before placing anything.
+2. **Look first.** `render_page` the page and look at it. Decide every value before placing anything.
    Missing information is left empty and reported, never invented.
 3. Per field, use the cheapest reliable anchor:
    - Table cell: row lines crossed with column lines, then `fill_centered`. Check that the line
@@ -24,7 +24,7 @@ after upload.
    - Line above a signature: row-line detection on a narrow x range.
 4. Prefer one line in a smaller font over a wrapped line; wrap only when even the minimum
    legible size does not fit.
-5. Save a new file, `preview` at 200 DPI, and **look at the changed areas** against the blank
+5. Save a new file, `render_page` it at 200 DPI, and **look at the changed areas** against the blank
    form. Fix the fields that are off and repeat. No upload before a render was inspected.
 
 ## P11 Fill a born-digital form that has real fields
@@ -40,6 +40,12 @@ do not draw values that lack an appearance stream.
    layer covers only what is on it. A media-box crop alone leaves the other half's words in the
    content stream.
 3. Render the result: reading order right, nothing cut off.
+
+Only the split between logical pages is a decision. To drop empty margins around what is on a
+page or image (a receipt on a large platen, a figure, a screenshot with a lot of empty canvas)
+use `crop_page(..., box="content")` or `content_bbox` / `crop_to_content` on a PIL image instead
+of guessing a box. On screenshots pass `region` to skip window chrome (title bar, toolbars),
+which also counts as content; raise `min_pixels` if specks still stretch the box.
 
 ## P13 Reorder, drop, rotate, split, merge
 

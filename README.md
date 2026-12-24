@@ -120,7 +120,7 @@ the rules it classifies by (dates, names, duplicates, missing pages, bundles) ar
 | **Setup / start** | `setup` (local page for addresses and token) · `preflight` · prompt `ingest` (playbook + your local rules) |
 | **Pipeline** | `stage` · `fetch` · `prepare` · `plan_apply` (dry run: actions, current vs. proposed metadata, new names, deletions) · `apply` |
 | **Reading** | `report` · `classification_report` · `get_content` (page range, size cap) · `render_page` (PNG, so the agent can *look*) |
-| **PDF surgery** | `split_pdf` · `assemble_pages` (reorder, rotate) · `merge_pdfs` · `crop_pages` (A3 → 2× A4, re-OCR'd) |
+| **PDF surgery** | `split_pdf` · `assemble_pages` (reorder, rotate) · `merge_pdfs` · `crop_pages` (A3 → 2× A4, or trim to the content, re-OCR'd) |
 | **Classifying** | `list_names` · `write_classifications` (schema-validated) · `compare` · `mark_duplicate` |
 | **Forms & signing** | `find_label` · `detect_lines` · `fit_font_size` · `fill_form` · `add_sign_fields` |
 
@@ -290,7 +290,6 @@ pipeline/
   preflight.py        startup checks + stage/fetch/prepare, then the agent
   set_token.py        OS keychain storage, the one-shot setup page
   selftest.py         live round trip of every write path
-  check_connection.py smoke test for .env
 tests/                offline tests
 docs/
   playbook.md            order of work, tool map, definition of done (read first every run)

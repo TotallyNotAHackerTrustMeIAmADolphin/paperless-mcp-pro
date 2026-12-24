@@ -98,3 +98,14 @@ def test_split_part_fails_and_source_kept_when_permissions_fail(tmp_path, monkey
     assert ("delete", 5) not in log
     assert not (cli.PROCESSED / "5a" / "ocr.uploaded.pdf").exists()
     assert "NOT deleting original 5" in capsys.readouterr().out
+
+
+def test_stage_lock_refuses_a_second_stage_and_releases(tmp_path, monkeypatch):
+    import pytest
+
+    monkeypatch.setattr(cli, "LOCK_FILE", tmp_path / ".stage.lock")
+    with cli.stage_lock("prepare"):
+        with pytest.raises(cli.StageLocked):
+            with cli.stage_lock("apply"):
+                pass
+    assert not (tmp_path / ".stage.lock").exists()

@@ -2,17 +2,13 @@
 
 The recurring processes of this repo: which tool to use when, what "finished" means, and how the
 work is controlled. `AGENTS.md` holds the rules and reference; this file is the order of work.
-Commands run from the repo root with `.venv` active: `python -m pipeline.cli <command>`.
 Instance-specific names and conventions live in `LOCAL.md` / `LOCAL_KNOWLEDGE.md`.
 
-**With the MCP server connected** (`paperless-mcp-pro`, see README), use its tools instead of
-shell commands and Python snippets: the stages, `report`, `compare`, `mark_duplicate` and
-`preflight` have tools of the same name; `plan` is `plan_apply`; pages are split, reordered,
-merged and cropped with `split_pdf`, `assemble_pages`, `merge_pdfs`, `crop_pages`; text comes from
-`get_content`, a page image from `render_page`; `write_classifications` writes and validates
-classifications.json; the form helpers are `find_label`, `detect_lines`, `fit_font_size`,
-`fill_form`, `add_sign_fields`. A missing token or address: the `setup` tool, never ask for the
-token in chat.
+Work through the MCP server (`paperless-mcp-pro`, see README); the tool map names its tools. A
+missing token or address: the `setup` tool, never ask for the token in chat. Without the MCP
+server (a plain shell), the stages and helpers are `python -m pipeline.cli <name>` from the repo
+root with `.venv` active (`plan_apply` is `plan`, `mark_duplicate` is `mark-duplicate`), and the
+PDF/form tools are the `pdf_tools`/`form_fill` functions their docstrings name.
 
 This file is also the prompt the runner scripts (`run_ingest.bat` / `run_ingest.sh`) hand to the
 agent: an unattended run reads it first, then `LOCAL.md` and `LOCAL_KNOWLEDGE.md` (not
@@ -25,25 +21,25 @@ the chat.
 
 | Need | Use |
 |---|---|
-| Take in files that are not in Paperless yet (no raw upload first) | drop them into `consume/`, then `stage` (P0); or `stage FILE...` |
+| Take in files that are not in Paperless yet (no raw upload first) | drop them into `consume/`, then `stage` (P0); or `stage` with `files` |
 | Pull untouched documents | `fetch` |
 | Fix, OCR, extract text, build the report | `prepare` |
 | Overview of the report, one block per document | `report` |
-| Is the new text the same as a filed document? | `compare NEW OLD` |
-| Tag and retitle the already-filed side of a duplicate | `mark-duplicate NEW OLD` |
-| Split, reorder, merge pages | `pipeline.pdf_tools`: `split_pdf`, `assemble_pages`, `merge_pdfs` |
-| Look at a page | `pdf_tools.render_page`, `form_fill.preview`, then Read the PNG |
-| Crop part of a page, rebuild a PDF from crops, give it a text layer | `pdf_tools.crop_page`, `build_pdf_from_images`, `ocr.run_ocr` |
-| Find a printed label on a page | `form_fill.find_label` |
-| Find a scanned table's gridlines | `form_fill.detect_row_lines`, `detect_col_lines` |
-| Put a value into a known cell | `form_fill.fill_centered` |
-| Put a value after a label, check a box | `form_fill.text_width`, `fit_font_size`, `place_text`, `mark_checkbox` |
-| Same on a rotated scan (`/Rotate`) | `form_fill.to_visible`, `place_text_visible` |
-| Sign | `form_fill.insert_signature` (permission rule in P6) |
+| Is the new text the same as a filed document? | `compare` |
+| Tag and retitle the already-filed side of a duplicate | `mark_duplicate` |
+| Split, reorder, merge pages | `split_pdf`, `assemble_pages`, `merge_pdfs` |
+| Read a document's text | `get_content` (or the report: `classification_report`) |
+| Look at a page | `render_page` (raise `dpi` for tiny stamps) |
+| Cut pages out of an oversized scan, or trim a page to its content | `crop_pages` (box `"content"` by default; fresh OCR) |
+| Find a printed label on a page | `find_label` |
+| Find a scanned table's gridlines | `detect_lines` |
+| Fill a form: value in a cell, after a label, checkbox, rotated scan, signature | `fill_form` (kinds `centered`, `text`, `checkbox`, `text_visible`, `signature`; permission rule in P6), `fit_font_size` |
 | Push a changed file back | `client.update_version`, `client.wait_for_task` |
-| See what `apply` would do (actions, current vs. new metadata, new names, deletions) | `plan` |
+| Write classifications.json | `write_classifications` |
+| See what `apply` would do (actions, current vs. new metadata, new names, deletions) | `plan_apply` |
 | Push results back | `apply` |
-| Signature fields for Acrobat or Adobe Acrobat Sign | MCP `add_sign_fields` |
+| Signature fields for Acrobat or Adobe Acrobat Sign | `add_sign_fields` |
+| Existing tag/correspondent/type names | `list_names` |
 | Anything else against Paperless | `pipeline.client`, never raw HTTP |
 
 Why each helper works the way it does is in its docstring; read that before using one. Procedures
