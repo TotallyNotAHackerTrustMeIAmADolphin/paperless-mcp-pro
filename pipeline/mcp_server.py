@@ -418,6 +418,8 @@ class Entry(BaseModel):
     document_type: NAME | None = None
     tags: list[NAME] = []
     created: date
+    owner: int | str | None = Field(None, description="uploaded parts only: Paperless user id or username; "
+                                    "default = the source's owner (permissions are copied either way)")
 
 
 @mcp.tool(annotations=LOCAL_WRITE)

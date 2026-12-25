@@ -103,7 +103,7 @@ def fetch() -> list[dict]:
                 # "scan_2026_09_02T18_16_30.jpeg" upload, crashed prepare() with "unable to find
                 # trailer dictionary"). Convert in place so original.pdf is always a real PDF.
                 Image.open(dest).convert("RGB").save(dest, "PDF")
-        except requests.exceptions.HTTPError as e:
+        except (requests.exceptions.HTTPError, ValueError) as e:
             print(f"skip {d['id']}: download failed ({e})")
             row["status"] = "failed"
             continue
@@ -431,6 +431,24 @@ def _resolve_fields(entry: dict) -> dict:
     return fields
 
 
+def _upload_permissions(entry: dict, primary, cache: dict) -> dict | None:
+    """Owner and permissions an uploaded part must get, or None to leave Paperless's default (the
+    token's user). An API upload is owned by the uploading user, so a split part takes its
+    bundle's owner and view/change permissions, read once per source before anything is
+    deleted; an entry's `owner` (user id or username) overrides the owner. Raises ValueError for
+    an unknown username. `tools.plan_entries` shows the same result."""
+    perms = None
+    if primary is not None:
+        if primary not in cache:
+            cache[primary] = client.get_permissions(primary)
+        perms = dict(cache[primary])
+    owner = entry.get("owner")
+    if owner is not None:
+        perms = perms or {"owner": None, "permissions": {}}
+        perms["owner"] = owner if isinstance(owner, int) else client.get_user_id(owner)
+    return perms
+
+
 def apply():
     """Each classification entry's `doc_id` addresses its processed folder
     (work/processed/<doc_id>/ocr.pdf); it need not be a real Paperless id (e.g. a split-part
@@ -452,7 +470,8 @@ def apply():
       remaining sources are deleted once that succeeded. Marker: `ocr.versioned.pdf`.
     * Several entries sharing one source (a split bundle): each part is uploaded as a new
       document (`client.upload_document`), Paperless's own consumption-time tags are forced back
-      to the entry's list, and the bundle is deleted only after EVERY part succeeded. Marker:
+      to the entry's list, the source's owner and permissions are copied onto it (an optional
+      `owner` in the entry, user id or username, overrides the owner), and the bundle is deleted only after EVERY part succeeded. Marker:
       `ocr.uploaded.pdf`.
 
     Markers make a rerun with the same classifications.json (e.g. after fixing whatever made a
@@ -463,6 +482,7 @@ def apply():
     refs = Counter(s for _, sources in entries for s in sources)
 
     source_results: dict[int, list[bool]] = {}
+    source_perms: dict[int, dict] = {}  # read once per source, before anything is deleted
     final_sources: set[int] = set()  # versioned/patched in place -> never delete
     failed = []
 
@@ -501,6 +521,8 @@ def apply():
                 upload_name = None
                 if primary is None and local_meta.exists():
                     upload_name = json.loads(local_meta.read_text(encoding="utf-8")).get("original_file_name")
+                # Resolved before the upload: a bad `owner` fails this part with nothing pushed.
+                perms = _upload_permissions(entry, primary, source_perms)
                 task_id = client.upload_document(ocr_pdf, filename=upload_name, **fields)
                 new_doc_id = _wait_for_task(task_id)
                 success = new_doc_id is not None
@@ -513,8 +535,12 @@ def apply():
                     uploaded = client.get_document(new_doc_id)
                     if set(uploaded["tags"]) != set(fields["tags"]):
                         client.update_document(new_doc_id, tags=fields["tags"])
+                    owner = uploaded.get("owner")
+                    if perms is not None:
+                        client.set_permissions([new_doc_id], perms["owner"], perms["permissions"])
+                        owner = perms["owner"]
                     ocr_pdf.rename(uploaded_marker)
-                    print(f"uploaded {doc_id} -> new document {new_doc_id} ('{entry['title']}')")
+                    print(f"uploaded {doc_id} -> new document {new_doc_id} ('{entry['title']}'), owner {owner}")
                 else:
                     print(f"FAILED upload for {doc_id}, task {task_id} - not deleting source")
             else:
@@ -535,7 +561,7 @@ def apply():
                     else:
                         print(f"FAILED new version for {doc_id} on document {primary}, task {task_id}")
                 final_sources.add(primary)
-        except requests.exceptions.HTTPError as e:
+        except (requests.exceptions.HTTPError, ValueError, RuntimeError) as e:  # unknown owner, owner never applied
             # Isolate one entry's failure (bad field, transient API error, ...) so it doesn't
             # abort the whole batch - which would otherwise skip the deletion pass below even
             # for entries that already succeeded earlier in this same run.

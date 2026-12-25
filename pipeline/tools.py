@@ -121,7 +121,7 @@ def plan_entries() -> dict:
         "document_type": {d["id"]: d["name"] for d in client.list_document_types()},
     }
     lower = {k: {n.lower() for n in v.values()} for k, v in known.items()}
-    out, new_names, outcome = [], {k: set() for k in known}, {}
+    out, new_names, outcome, perm_cache = [], {k: set() for k in known}, {}, {}
     for entry, sources in entries:
         folder = cli.PROCESSED / str(entry["doc_id"])
         primary = sources[0] if sources and isinstance(sources[0], int) else None
@@ -149,6 +149,14 @@ def plan_entries() -> dict:
                              ("document_type", [entry.get("document_type")])):
             new_names[kind] |= {v for v in values if v and v.lower() not in lower[kind]}
         row = {"doc_id": entry["doc_id"], "sources": sources, "action": action, "proposed": proposed}
+        if action == "upload as new document":
+            try:
+                perms = cli._upload_permissions(entry, primary, perm_cache)
+                row["owner"] = "the uploading user (no source)" if perms is None else perms["owner"]
+            except ValueError as e:
+                row["action"], row["owner"] = "skip (unknown owner - entry FAILS)", str(e)
+                for s in sources:  # a failing part keeps its bundle
+                    outcome[s][-1] = (False, False)
         if action.startswith(("patch", "new file version")):
             doc = client.get_document(primary)
             row["current"] = {

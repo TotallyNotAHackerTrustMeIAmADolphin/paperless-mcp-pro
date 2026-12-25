@@ -60,7 +60,9 @@ is `python -m pipeline.cli <name>` (`plan_apply` is `plan`, `mark_duplicate` is 
    `{"doc_id", "source_doc_id"?, "title", "correspondent", "document_type", "tags": [...],
    "created": "YYYY-MM-DD"}`. `doc_id` names the processed folder (`"265a"`-style keys for
    split parts); `source_doc_id` is the Paperless id(s) the entry replaces (defaults to `doc_id`
-   when numeric; a list for merges; several entries share one id for splits).
+   when numeric; a list for merges; several entries share one id for splits). Uploaded parts get
+   the source's owner and permissions; an optional `"owner"` (user id or username) on a part
+   overrides the owner.
 6. `plan_apply`, then `apply`.
 7. Run `fetch` again and repeat until it reports 0 untouched documents. New scans land in
    Paperless at any time during a long run and are only caught by a final re-fetch.
@@ -247,6 +249,7 @@ payroll exports and multi-copy onboarding packets are the recurring bundle cases
   Run after touching `client.py`/`apply`, after a Paperless upgrade, on a fresh machine. CI
   (`.github/workflows/ci.yml`) runs it against throwaway Paperless containers (3.2.1, latest);
   it also prints the title length PATCH and upload actually store (evidence for `MAX_NAME_LEN`).
+  CI passes `--second-user` (throwaway user owns the split bundle; parts must keep that owner).
 - `mcp_server.py` - the same pipeline as MCP tools (stdio; `.mcp.json` registers it). The four
   stages and `preflight` run as `python -m ...` subprocesses (stage lock, output returned; they
   drive ocrmypdf/pymupdf for minutes, and pymupdf is not thread-safe nor may child output reach the

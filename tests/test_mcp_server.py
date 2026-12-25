@@ -174,12 +174,20 @@ def test_plan_entries_dry_run(tmp_path, monkeypatch):
     monkeypatch.setattr(client, "get_document", lambda i: {"title": "old", "created": "2026-01-01", "correspondent": None,
                                                            "document_type": None, "tags": [1]})
     monkeypatch.setattr(client.session, "get", lambda url: type("R", (), {"status_code": 200})())
+    monkeypatch.setattr(client, "get_permissions", lambda i: {"owner": 7, "permissions": {}})
     p = tools.plan_entries()
     assert [e["action"] for e in p["entries"]] == [
         "patch metadata of 5", "upload as new document", "upload as new document", "skip (no ocr.pdf - entry FAILS)"]
     assert p["entries"][0]["current"]["tags"] == ["Wohnen"]
     assert p["would_create"] == {"correspondent": ["Neu GmbH"]}
     assert p["would_delete"] == [6]  # 5 is final, 8 fails
+    assert [e.get("owner") for e in p["entries"]] == [None, 7, 7, None]  # parts keep the bundle's owner
+
+    entries[2]["owner"] = "nobody"
+    (tmp_path / "review" / "classifications.json").write_text(json.dumps(entries), encoding="utf-8")
+    monkeypatch.setattr(client, "get_user_id", lambda name: (_ for _ in ()).throw(ValueError("no Paperless user named 'nobody'")))
+    p = tools.plan_entries()
+    assert p["entries"][2]["action"] == "skip (unknown owner - entry FAILS)" and p["would_delete"] == []
 
 
 def test_crop_pages_to_content(work, monkeypatch):
