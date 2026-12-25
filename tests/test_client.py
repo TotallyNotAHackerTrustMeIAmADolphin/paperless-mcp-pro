@@ -51,6 +51,9 @@ def test_set_permissions_replaces_without_merge(monkeypatch):
     monkeypatch.setattr(client.session, "post", lambda url, **kw: calls.append((url, kw)) or _JsonResp({}))
     perms = {"view": {"users": [3], "groups": []}, "change": {"users": [], "groups": []}}
 
+    owners = iter([1, 3])  # applied in the background: old owner first, then the new one
+    monkeypatch.setattr(client, "get_permissions", lambda d: {"owner": next(owners), "permissions": perms})
+    monkeypatch.setattr(client.time, "sleep", lambda s: None)
     client.set_permissions([11], 3, perms)
 
     url, kw = calls[0]
@@ -60,3 +63,13 @@ def test_set_permissions_replaces_without_merge(monkeypatch):
         "method": "set_permissions",
         "parameters": {"owner": 3, "set_permissions": perms, "merge": False},
     }
+
+
+def test_set_permissions_raises_when_owner_never_lands(monkeypatch):
+    import pytest
+
+    monkeypatch.setattr(client.session, "post", lambda url, **kw: _JsonResp({}))
+    monkeypatch.setattr(client, "get_permissions", lambda d: {"owner": 1, "permissions": {}})
+    monkeypatch.setattr(client.time, "sleep", lambda s: None)
+    with pytest.raises(RuntimeError, match="owner 3 not applied"):
+        client.set_permissions([11], 3, {}, timeout_s=0)

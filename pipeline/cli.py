@@ -561,7 +561,7 @@ def apply():
                     else:
                         print(f"FAILED new version for {doc_id} on document {primary}, task {task_id}")
                 final_sources.add(primary)
-        except (requests.exceptions.HTTPError, ValueError) as e:  # ValueError: unknown owner
+        except (requests.exceptions.HTTPError, ValueError, RuntimeError) as e:  # unknown owner, owner never applied
             # Isolate one entry's failure (bad field, transient API error, ...) so it doesn't
             # abort the whole batch - which would otherwise skip the deletion pass below even
             # for entries that already succeeded earlier in this same run.

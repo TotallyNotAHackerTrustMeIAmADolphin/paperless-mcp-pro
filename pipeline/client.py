@@ -267,9 +267,12 @@ def update_document(doc_id: int, **fields) -> dict:
     return resp.json()
 
 
-def set_permissions(doc_ids: list[int], owner: int | None, permissions: dict) -> None:
+def set_permissions(doc_ids: list[int], owner: int | None, permissions: dict, timeout_s: float = 30) -> None:
     """Replace owner and view/change permissions of documents (bulk_edit set_permissions,
-    merge=false: exactly these, nothing kept from before)."""
+    merge=false: exactly these, nothing kept from before). Returns once every document shows the
+    new owner: 3.6 applies bulk_edit in a background task, after the request has returned (3.2
+    did it inline). Raises RuntimeError if it hasn't after `timeout_s`, so a caller never deletes
+    a source on the strength of permissions that never landed."""
     resp = session.post(
         _url("documents/bulk_edit/"),
         json={
@@ -279,6 +282,14 @@ def set_permissions(doc_ids: list[int], owner: int | None, permissions: dict) ->
         },
     )
     resp.raise_for_status()
+    deadline = time.monotonic() + timeout_s
+    pending = set(doc_ids)
+    while pending:
+        pending = {d for d in pending if get_permissions(d)["owner"] != owner}
+        if pending and time.monotonic() > deadline:
+            raise RuntimeError(f"owner {owner} not applied to documents {sorted(pending)} after {timeout_s:.0f} s")
+        if pending:
+            time.sleep(1)
 
 
 def delete_document(doc_id: int) -> None:
